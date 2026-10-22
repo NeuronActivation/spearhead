@@ -1,6 +1,7 @@
+#include "held_item.hh"
+
 #include <spear/spear_vulkan.hh>
 
-#include <iostream>
 #include <string>
 
 namespace
@@ -43,6 +44,11 @@ int main()
     VkPhysicalDevice physical_device = renderer.getPhysicalDevice();
     const auto unit_size = glm::vec3(1.0f);
 
+    // Textured pipeline for glTF and OBJ models. Each model material uses one descriptor set.
+    VkDescriptorPool descriptor_pool = spear::rendering::vulkan::Texture::createDescriptorPool(device, 16);
+    VkDescriptorSetLayout descriptor_set_layout = spear::rendering::vulkan::Texture::createDescriptorSetLayout(device);
+    renderer.initializeTexturedPipeline(descriptor_set_layout);
+
     // Scene: a floor and a box.
     auto floor = std::make_shared<spear::rendering::vulkan::Cube>(
             device, physical_device, spear::physics::bullet::ObjectData(physics_world, 0.0f, glm::vec3(0.0f), unit_size),
@@ -55,7 +61,12 @@ int main()
             spear::physics::bullet::ObjectData(physics_world, 0.0f, glm::vec3(2.0f, -1.0f, -2.0f), unit_size),
             glm::vec4(0.3f, 0.5f, 0.3f, 1.0f));
 
-    spear::Scene::Container scene_objects{floor, box};
+    // The bong in the player's hand. Drawn last, in view space.
+    auto bong = std::make_shared<stoner::HeldItem>(device, physical_device, renderer.getCommandPool(),
+                                                   renderer.getGraphicsQueue(), gameAsset("bong.gltf"),
+                                                   descriptor_pool, descriptor_set_layout, 1.1f);
+
+    spear::Scene::Container scene_objects{floor, box, bong};
 
     // Lighting.
     auto& lights = renderer.getLights();
@@ -86,9 +97,11 @@ int main()
 
     // clang-format off
     spear::EventHandler event_handler;
-    auto quit = [&device]()
+    auto quit = [&device, &descriptor_pool, &descriptor_set_layout]()
     {
         vkDeviceWaitIdle(device);
+        vkDestroyDescriptorSetLayout(device, descriptor_set_layout, nullptr);
+        vkDestroyDescriptorPool(device, descriptor_pool, nullptr);
         exit(0);
     };
     event_handler.handleInput(SDLK_ESCAPE, quit);
@@ -103,15 +116,20 @@ int main()
     });
     // clang-format on
 
-    std::cout << "Game assets: " << gameAsset("") << std::endl;
-
     spear::Time time;
+    glm::vec3 previous_position = camera.getPosition();
     while (true)
     {
         float delta_time = time.getDeltaTime();
         time.updateFromMain(delta_time);
 
         event_handler.handleEvents(movement_controller, delta_time);
+
+        // Walk bob from how far the player moved this frame.
+        const glm::vec3 position = camera.getPosition();
+        const glm::vec3 velocity = delta_time > 0.0f ? (position - previous_position) / delta_time : glm::vec3(0.0f);
+        previous_position = position;
+        bong->updateAnimation(delta_time, velocity, movement_controller.isOnGround(), camera.getSpeed());
 
         renderer.setScene(scene_manager.getCurrentScene());
         renderer.render();

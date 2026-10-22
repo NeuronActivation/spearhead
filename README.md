@@ -28,3 +28,9 @@ cmake --build build
 git submodule update --remote external/spear
 git commit -am "Bump spear"
 ```
+
+## Credits
+
+- This work is based on "[Nasty Bong](https://sketchfab.com/3d-models/nasty-bong-488f5ffbec454e6ea78ebd52e03ca817)"
+  by [berzerkey](https://sketchfab.com/berzerkey), licensed under
+  [CC-BY-4.0](http://creativecommons.org/licenses/by/4.0/). Used as `assets/bong.gltf`.
