@@ -1,4 +1,4 @@
-# Stoner Sim
+# Spearhead
 
 A game built on the [Spear](https://github.com/NeuronActivation/spear) engine.
 

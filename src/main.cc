@@ -96,6 +96,7 @@ int main()
     scene_manager.loadScene(scene_id);
 
     // clang-format off
+    spear::SDLInput input;
     spear::EventHandler event_handler;
     auto quit = [&device, &descriptor_pool, &descriptor_set_layout]()
     {
@@ -123,7 +124,7 @@ int main()
         float delta_time = time.getDeltaTime();
         time.updateFromMain(delta_time);
 
-        event_handler.handleEvents(movement_controller, delta_time);
+        event_handler.handleEvents(input, movement_controller, delta_time);
 
         // Walk bob from how far the player moved this frame.
         const glm::vec3 position = camera.getPosition();
