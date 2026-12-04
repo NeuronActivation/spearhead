@@ -1,4 +1,4 @@
 [submodule "external/spear"]
 	path = external/spear
 	url = git@github.com:anteroul/spear.git
-	branch = game
+	branch = main
