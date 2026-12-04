@@ -110,11 +110,11 @@ int main()
         sound->setSpatialRange(25.0f, 400.0f);
         return sound;
     };
-    auto shot_sound = load_sound("pistol_shot.wav", 0.9f);
+    auto shot_sound = load_sound("pistol_shot.mp3", 0.9f);
     auto dry_fire_sound = load_sound("dry_fire.wav", 0.7f);
     auto mag_out_sound = load_sound("mag_out.wav", 0.6f);
     auto mag_in_sound = load_sound("mag_in.wav", 0.7f);
-    auto slide_release_sound = load_sound("slide_release.wav", 0.7f);
+    auto slide_release_sound = load_sound("slide_release.mp3", 0.7f);
     auto casing_sound = load_sound("casing.wav", 0.35f);
     auto steel_hit_sound = load_sound("steel_hit.wav", 1.0f);
     auto dirt_hit_sound = load_sound("dirt_hit.wav", 0.8f);
