@@ -8,8 +8,8 @@ The engine is a git submodule in `external/spear`, tracking the `game` branch of
 ## Getting started
 
 ```sh
-git clone --recurse-submodules git@github.com:NeuronActivation/stoner-sim.git
-cd stoner-sim
+git clone --recurse-submodules git@github.com:NeuronActivation/spearhead.git
+cd spearhead
 nix develop            # or install the engine dependencies yourself
 cmake -S . -B build -G Ninja
 cmake --build build
