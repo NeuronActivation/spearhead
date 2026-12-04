@@ -13,7 +13,7 @@ cd stoner-sim
 nix develop            # or install the engine dependencies yourself
 cmake -S . -B build -G Ninja
 cmake --build build
-./build/stoner-sim
+./build/spearhead
 ```
 
 ## The demo
