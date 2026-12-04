@@ -1,5 +1,6 @@
 #include "held_item.hh"
 
+#include <spear/animation/animator.hh>
 #include <spear/model/gltf_loader.hh>
 #include <spear/physics/bullet/object_data.hh>
 #include <spear/rendering/vulkan/frame_context.hh>
@@ -10,7 +11,7 @@
 #include <cmath>
 #include <limits>
 
-namespace stoner
+namespace spearhead
 {
 
 void ItemMotion::update(float dt, const glm::vec3& velocity, bool grounded, float walk_speed)
@@ -29,17 +30,21 @@ void ItemMotion::update(float dt, const glm::vec3& velocity, bool grounded, floa
         target.y = std::cos(phase * 2.0f) * 0.018f * pace;
     }
     bob += (target - bob) * (1.0f - std::exp(-12.0f * dt));
+    // Sway springs back to the center.
+    sway *= std::exp(-10.0f * dt);
 }
 
-HeldItem::HeldItem(VkDevice device,
-                   VkPhysicalDevice physDevice,
-                   VkCommandPool commandPool,
-                   VkQueue graphicsQueue,
-                   const std::string& file_path,
-                   VkDescriptorPool descriptorPool,
-                   VkDescriptorSetLayout descriptorSetLayout,
-                   float item_height)
-    : GLTFModel(device, physDevice, commandPool, graphicsQueue, file_path, descriptorPool, descriptorSetLayout,
+void ItemMotion::look(float dx, float dy)
+{
+    constexpr float strength = 0.0009f;
+    constexpr float limit = 0.06f;
+    sway.x = std::clamp(sway.x - dx * strength, -limit, limit);
+    sway.y = std::clamp(sway.y + dy * strength, -limit, limit);
+}
+
+HeldItem::HeldItem(const ModelContext& context, const std::string& file_path, float item_height)
+    : GLTFModel(context.device, context.physicalDevice, context.commandPool, context.graphicsQueue, file_path,
+                context.descriptorPool, context.descriptorSetLayout,
                 spear::physics::bullet::ObjectData({}, 0.0f, {}, glm::vec3(1.0f)))
 {
     // Fit the model's bounding box: centered on the hand, item_height tall.
@@ -48,9 +53,13 @@ HeldItem::HeldItem(VkDevice device,
         return;
     glm::vec3 low(std::numeric_limits<float>::max());
     glm::vec3 high(std::numeric_limits<float>::lowest());
+    spear::animation::Animator pose(loader.getSkeleton());
+    pose.play("Idle");
     for (const auto& material : loader.getMaterials())
     {
-        for (const auto& vertex : material.vertices)
+        auto vertices = material.vertices;
+        spear::animation::skinVertices(material.vertices, pose.getJointMatrices(), vertices);
+        for (const auto& vertex : vertices)
         {
             low = glm::min(low, vertex.position);
             high = glm::max(high, vertex.position);
@@ -61,6 +70,8 @@ HeldItem::HeldItem(VkDevice device,
         m_modelCenter = (low + high) * 0.5f;
         m_modelScale = item_height / (high.y - low.y);
     }
+    if (auto* animator = getAnimator())
+        animator->play("Idle");
 }
 
 void HeldItem::render(spear::Camera& camera)
@@ -71,7 +82,7 @@ void HeldItem::render(spear::Camera& camera)
 
     // Draw directly in camera space, so the item stays steady in the hand however the player
     // moves or turns. Positive forward distance becomes view-space -Z.
-    glm::vec3 offset = m_viewOffset + m_motion.bob;
+    glm::vec3 offset = m_viewOffset + m_motion.bob + glm::vec3(m_motion.sway, 0.0f);
     offset.z = -offset.z;
     glm::mat4 model = glm::translate(glm::mat4(1.0f), offset);
     model = glm::rotate(model, glm::radians(m_viewRotation.x), glm::vec3(1.0f, 0.0f, 0.0f));
@@ -93,4 +104,4 @@ void HeldItem::render(spear::Camera& camera)
     frame.viewModel = false;
 }
 
-} // namespace stoner
+} // namespace spearhead
