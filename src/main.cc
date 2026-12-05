@@ -111,16 +111,14 @@ int main()
     spear::audio::AudioSystem audio;
     audio.init();
     std::vector<std::pair<spear::audio::Sound*, float>> sound_levels;
-    auto load_sound = [&audio, &sound_levels](const std::string& name, float volume)
-    {
+    auto load_sound = [&audio, &sound_levels](const std::string& name, float volume) {
         auto sound = std::make_unique<spear::audio::Sound>(audio, gameAsset("sounds/" + name));
         sound->setVolume(volume);
         sound->setSpatialRange(25.0f, 400.0f);
         sound_levels.emplace_back(sound.get(), volume);
         return sound;
     };
-    auto set_master_volume = [&sound_levels](float master)
-    {
+    auto set_master_volume = [&sound_levels](float master) {
         for (auto& [sound, level] : sound_levels)
             sound->setVolume(level * master);
     };
@@ -290,15 +288,13 @@ int main()
     spear::EventHandler event_handler;
     bool fire_requested = false;
     bool aim_requested = false;
-    auto quit = [&device, &context]()
-    {
+    auto quit = [&device, &context]() {
         vkDeviceWaitIdle(device);
         vkDestroyDescriptorSetLayout(device, context.descriptorSetLayout, nullptr);
         vkDestroyDescriptorPool(device, context.descriptorPool, nullptr);
         std::exit(0);
     };
-    auto pause = [&]()
-    {
+    auto pause = [&]() {
         if (menu.isOpen())
             return;
         menu.open();
@@ -307,13 +303,11 @@ int main()
         fire_requested = false;
         aim_requested = false;
     };
-    auto resume = [&]()
-    {
+    auto resume = [&]() {
         menu.close();
         window.setRelativeMouseMode(true);
     };
-    auto switch_weapon = [&](size_t index)
-    {
+    auto switch_weapon = [&](size_t index) {
         if (index == current_weapon || index >= weapons.size())
             return;
         weapons[current_weapon].weapon.getViewModel()->setVisible(false);
@@ -321,8 +315,7 @@ int main()
         weapons[current_weapon].weapon.getViewModel()->setVisible(true);
         weapons[current_weapon].weapon.draw();
     };
-    event_handler.registerCallback(SDL_EVENT_KEY_DOWN, [&](const SDL_Event& event)
-                                   {
+    event_handler.registerCallback(SDL_EVENT_KEY_DOWN, [&](const SDL_Event& event) {
         if (event.key.repeat)
             return;
         if (menu.isOpen())
@@ -363,37 +356,49 @@ int main()
                 break;
             default:
                 break;
-        } });
-    event_handler.registerCallback(SDL_EVENT_QUIT, [&quit](const SDL_Event&)
-                                   { quit(); });
-    event_handler.registerCallback(SDL_EVENT_WINDOW_FOCUS_LOST, [&pause](const SDL_Event&)
-                                   { pause(); });
-    event_handler.registerCallback(SDL_EVENT_MOUSE_MOTION, [&](const SDL_Event& event)
-                                   {
+        }
+    });
+    event_handler.registerCallback(SDL_EVENT_QUIT, [&quit](const SDL_Event&) { quit(); });
+    event_handler.registerCallback(SDL_EVENT_WINDOW_FOCUS_LOST, [&pause](const SDL_Event&) { pause(); });
+    event_handler.registerCallback(SDL_EVENT_MOUSE_MOTION, [&](const SDL_Event& event) {
         if (menu.isOpen())
             return;
         camera.rotate(event.motion.xrel, event.motion.yrel);
-        weapons[current_weapon].weapon.getViewModel()->getMotion().look(event.motion.xrel, event.motion.yrel); });
-    event_handler.registerCallback(SDL_EVENT_MOUSE_BUTTON_DOWN, [&](const SDL_Event& event)
-                                   {
+        weapons[current_weapon].weapon.getViewModel()->getMotion().look(event.motion.xrel, event.motion.yrel);
+    });
+    event_handler.registerCallback(SDL_EVENT_MOUSE_BUTTON_DOWN, [&](const SDL_Event& event) {
         if (menu.isOpen())
             return;
         if (event.button.button == SDL_BUTTON_LEFT)
             fire_requested = true;
         else if (event.button.button == SDL_BUTTON_RIGHT)
-            aim_requested = true; });
-    event_handler.registerCallback(SDL_EVENT_MOUSE_BUTTON_UP, [&aim_requested](const SDL_Event& event)
-                                   {
+            aim_requested = true;
+    });
+    // Scrolling down picks the next weapon, up the previous one, wrapping around. Whole wheel
+    // ticks only, so a touchpad swipe does not flick through them.
+    event_handler.registerCallback(SDL_EVENT_MOUSE_WHEEL, [&](const SDL_Event& event) {
+        if (menu.isOpen())
+            return;
+        int ticks = event.wheel.integer_y;
+        if (event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED)
+            ticks = -ticks;
+        if (ticks == 0)
+            return;
+        const size_t count = weapons.size();
+        switch_weapon(ticks < 0 ? (current_weapon + 1) % count : (current_weapon + count - 1) % count);
+    });
+    event_handler.registerCallback(SDL_EVENT_MOUSE_BUTTON_UP, [&aim_requested](const SDL_Event& event) {
         if (event.button.button == SDL_BUTTON_RIGHT)
-            aim_requested = false; });
-    event_handler.registerCallback(SDL_EVENT_WINDOW_RESIZED, [&window, &renderer, &camera, &hud](const SDL_Event&)
-                                   {
+            aim_requested = false;
+    });
+    event_handler.registerCallback(SDL_EVENT_WINDOW_RESIZED, [&window, &renderer, &camera, &hud](const SDL_Event&) {
         window.resize();
         const auto size = window.getSize();
         renderer.setViewPort(size.x, size.y);
         const float aspect = static_cast<float>(size.x) / static_cast<float>(size.y);
         camera.setAspectRatio(aspect);
-        hud.setAspectRatio(aspect); });
+        hud.setAspectRatio(aspect);
+    });
 
     std::mt19937 random(1911);
     std::uniform_real_distribution<float> spread(-1.0f, 1.0f);

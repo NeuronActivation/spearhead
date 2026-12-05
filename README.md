@@ -29,7 +29,7 @@ and a HUD.
 | Left mouse button | Fire |
 | Right mouse button (hold) | Aim down the sights |
 | R | Reload (firing interrupts a shotgun reload) |
-| 1, 2 | Pistol, shotgun |
+| 1, 2 or mouse wheel | Pistol, shotgun (the wheel cycles) |
 | T | Start a drill: after a random delay a beep sounds, knock every target down against the clock |
 | WASD, Space, Ctrl, Shift | Move, jump, crouch, walk |
 | Esc | Pause menu: mouse sensitivity, volume, quit |

@@ -82,16 +82,16 @@ Impacts::Impacts(const ModelContext& context, spear::rendering::SmokeManager& sm
     : m_smoke(smoke)
 {
     // A hot white core fading to orange.
-    auto spark_texture = radialTexture(context, [](float r, float)
-                                       {
+    auto spark_texture = radialTexture(context, [](float r, float) {
         const float heat = std::max(0.0f, 1.0f - r * 1.4f);
-        return glm::vec4(1.0f, 0.75f + 0.25f * heat, 0.35f + 0.65f * heat * heat, 1.0f - r); });
+        return glm::vec4(1.0f, 0.75f + 0.25f * heat, 0.35f + 0.65f * heat * heat, 1.0f - r);
+    });
     // A dark hole with a ragged, lighter rim of torn material.
-    auto hole_texture = radialTexture(context, [](float r, float angle)
-                                      {
+    auto hole_texture = radialTexture(context, [](float r, float angle) {
         const float edge = 0.62f + 0.08f * std::sin(angle * 5.0f) + 0.05f * std::sin(angle * 11.0f + 1.3f);
         const float shade = r < 0.35f ? 0.03f : 0.03f + (r - 0.35f) * 0.35f;
-        return glm::vec4(glm::vec3(shade), r < edge ? 1.0f : 0.0f); });
+        return glm::vec4(glm::vec3(shade), r < edge ? 1.0f : 0.0f);
+    });
 
     for (size_t i = 0; i < kSparkCount; ++i)
     {

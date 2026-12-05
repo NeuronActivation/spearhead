@@ -42,28 +42,28 @@ std::vector<unsigned char> outlinedPixels(Inside inside)
 std::vector<unsigned char> crosshairPixels()
 {
     const float c = (kCrosshairSize - 1) * 0.5f;
-    return outlinedPixels([c](float x, float y, float grow)
-                          {
+    return outlinedPixels([c](float x, float y, float grow) {
         const float dx = std::abs(x - c);
         const float dy = std::abs(y - c);
         const bool tick = (dx <= 1.5f + grow && dy >= 8.0f - grow && dy <= 26.0f + grow) ||
                           (dy <= 1.5f + grow && dx >= 8.0f - grow && dx <= 26.0f + grow);
         const bool dot = dx * dx + dy * dy <= (1.8f + grow) * (1.8f + grow);
-        return tick || dot; });
+        return tick || dot;
+    });
 }
 
 /// Four diagonal ticks between the crosshair's.
 std::vector<unsigned char> hitMarkerPixels()
 {
     const float c = (kCrosshairSize - 1) * 0.5f;
-    return outlinedPixels([c](float x, float y, float grow)
-                          {
+    return outlinedPixels([c](float x, float y, float grow) {
         // Distance across and along the nearest diagonal.
         const float dx = std::abs(x - c);
         const float dy = std::abs(y - c);
         const float across = std::abs(dx - dy) * 0.70710678f;
         const float along = (dx + dy) * 0.70710678f;
-        return across <= 1.6f + grow && along >= 9.0f - grow && along <= 20.0f + grow; });
+        return across <= 1.6f + grow && along >= 9.0f - grow && along <= 20.0f + grow;
+    });
 }
 
 } // namespace
@@ -86,7 +86,7 @@ Hud::Hud(const ModelContext& context, const std::string& font_path, float aspect
     m_score = &m_renderer.addText(" ", -0.95f, 0.84f);
     m_status = &m_renderer.addText(" ", 0.0f, 0.72f);
     m_status->setColor({255, 225, 120, 255});
-    auto& hint = m_renderer.addText("LMB fire  RMB aim  R reload  1/2 weapon  T drill  Esc menu", -0.95f, -0.92f);
+    auto& hint = m_renderer.addText("LMB fire  RMB aim  R reload  1/2/wheel weapon  T drill  Esc menu", -0.95f, -0.92f);
     hint.setScale(0.0009f);
     hint.setColor({220, 220, 220, 255});
 }

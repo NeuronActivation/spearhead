@@ -48,8 +48,7 @@ void Drill::update(float delta_time)
         // Targets shot before the beep come straight back up.
         for (auto& target : m_targets)
             target->reset();
-        const bool all_up = std::all_of(m_targets.begin(), m_targets.end(), [](const auto& target)
-                                        { return target->isUp(); });
+        const bool all_up = std::all_of(m_targets.begin(), m_targets.end(), [](const auto& target) { return target->isUp(); });
         if (m_delay <= 0.0f && all_up)
         {
             if (m_beep)
@@ -63,8 +62,7 @@ void Drill::update(float delta_time)
     else if (m_state == State::Running)
     {
         m_time += delta_time;
-        const bool any_up = std::any_of(m_targets.begin(), m_targets.end(), [](const auto& target)
-                                        { return target->isUp(); });
+        const bool any_up = std::any_of(m_targets.begin(), m_targets.end(), [](const auto& target) { return target->isUp(); });
         if (!any_up)
         {
             m_state = State::Done;
