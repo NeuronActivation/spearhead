@@ -77,17 +77,23 @@ HeldItem::HeldItem(const ModelContext& context, const std::string& file_path, fl
 void HeldItem::render(spear::Camera& camera)
 {
     auto& frame = spear::rendering::vulkan::g_frameContext;
-    if (frame.shadowPass)
+    if (frame.shadowPass || !m_visible)
         return;
 
     // Draw directly in camera space, so the item stays steady in the hand however the player
     // moves or turns. Positive forward distance becomes view-space -Z.
-    glm::vec3 offset = m_viewOffset + m_motion.bob + glm::vec3(m_motion.sway, 0.0f);
+    const float steadiness = 1.0f - 0.8f * m_aim;
+    glm::vec3 offset = glm::mix(m_viewOffset, m_aimOffset, m_aim) +
+                       (m_motion.bob + glm::vec3(m_motion.sway, 0.0f)) * steadiness;
+    // Lowered items drop below the screen and tip forward.
+    offset.y -= 0.7f * m_lowered;
     offset.z = -offset.z;
+    glm::vec3 rotation = glm::mix(m_viewRotation, m_aimRotation, m_aim);
+    rotation.x -= 35.0f * m_lowered;
     glm::mat4 model = glm::translate(glm::mat4(1.0f), offset);
-    model = glm::rotate(model, glm::radians(m_viewRotation.x), glm::vec3(1.0f, 0.0f, 0.0f));
-    model = glm::rotate(model, glm::radians(m_viewRotation.y), glm::vec3(0.0f, 1.0f, 0.0f));
-    model = glm::rotate(model, glm::radians(m_viewRotation.z), glm::vec3(0.0f, 0.0f, 1.0f));
+    model = glm::rotate(model, glm::radians(rotation.x), glm::vec3(1.0f, 0.0f, 0.0f));
+    model = glm::rotate(model, glm::radians(rotation.y), glm::vec3(0.0f, 1.0f, 0.0f));
+    model = glm::rotate(model, glm::radians(rotation.z), glm::vec3(0.0f, 0.0f, 1.0f));
     model = glm::scale(model, glm::vec3(m_modelScale));
     model = glm::translate(model, -m_modelCenter);
     setModel(model);

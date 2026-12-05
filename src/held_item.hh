@@ -48,6 +48,28 @@ public:
         m_viewRotation = rotation;
     }
 
+    /// Offset and tilt while aiming down the sights, lined up with the screen center.
+    void setAimPose(const glm::vec3& offset, const glm::vec3& rotation)
+    {
+        m_aimOffset = offset;
+        m_aimRotation = rotation;
+    }
+    /// 0 at the hip, 1 fully aimed. Aiming also steadies the bob and sway.
+    void setAim(float aim)
+    {
+        m_aim = aim;
+    }
+    /// 0 in the hand, 1 dropped out of view (switching weapons).
+    void setLowered(float lowered)
+    {
+        m_lowered = lowered;
+    }
+    /// Hidden items are not drawn (the holstered weapon).
+    void setVisible(bool visible)
+    {
+        m_visible = visible;
+    }
+
     ItemMotion& getMotion()
     {
         return m_motion;
@@ -59,6 +81,11 @@ private:
 
     glm::vec3 m_viewOffset{0.52f, -0.44f, 1.75f};
     glm::vec3 m_viewRotation{-6.0f, 20.0f, -8.0f};
+    glm::vec3 m_aimOffset{0.0f, -0.3f, 1.6f};
+    glm::vec3 m_aimRotation{0.0f, -90.0f, 0.0f};
+    float m_aim = 0.0f;
+    float m_lowered = 0.0f;
+    bool m_visible = true;
 
     ItemMotion m_motion;
 };

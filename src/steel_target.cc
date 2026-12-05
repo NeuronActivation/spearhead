@@ -77,6 +77,12 @@ bool SteelTarget::hit()
     return true;
 }
 
+void SteelTarget::reset()
+{
+    if (m_state == State::Down)
+        m_timer = 0.0f;
+}
+
 void SteelTarget::update(float delta_time)
 {
     m_clock += delta_time;
@@ -86,7 +92,9 @@ void SteelTarget::update(float delta_time)
         m_position = m_base + glm::vec3(std::sin(phase) * m_travel, 0.0f, 0.0f);
     }
 
-    m_timer -= delta_time;
+    // Without auto reset the timer waits for reset().
+    if (m_autoReset)
+        m_timer -= delta_time;
     auto* animator = getAnimator();
     if (m_state == State::Down && m_timer <= 0.0f)
     {

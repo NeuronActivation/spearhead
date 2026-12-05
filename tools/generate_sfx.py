@@ -269,6 +269,34 @@ def footstep():
                            (envelope(highpass(noise(0.08), 2500.0), 0.002, 0.012), 0.25, 0.01)), 0.5))
 
 
+def pump():
+    """Pump action: the forend racks back and slams forward, two clacks with a scrape between."""
+
+    def clack(freq, ring_freqs):
+        return mix((click(freq, 0.03, 2.0, 0.005), 1.0, 0.0), (ring(ring_freqs, 0.2, 0.04), 0.35, 0.0),
+                   (envelope(sweep(0.08, 160.0, 90.0, 0.02), 0.0005, 0.02), 0.6, 0.0))
+
+    back = mix((envelope(scrape(0.09, 1800.0, 2600.0), 0.004, 0.04), 0.35, 0.0),
+               (clack(2100.0, [1150.0, 2280.0, 3410.0]), 1.0, 0.08))
+    forward = mix((envelope(scrape(0.08, 2600.0, 1700.0), 0.004, 0.035), 0.35, 0.0),
+                  (clack(2500.0, [1320.0, 2560.0, 3900.0]), 1.0, 0.07))
+    return trim(finish(reverb(mix((back, 1.0, 0.0), (forward, 1.0, 0.2)), 0.3, 0.2)))
+
+
+def shell_in():
+    """A shell thumbed into the tube: plastic scuff, then the click of the carrier."""
+    scuff = envelope(bandpass(noise(0.07), 1400.0, 1.2), 0.005, 0.025)
+    latch = mix((click(3100.0, 0.02, 3.0, 0.003), 1.0, 0.0), (ring([1900.0, 3700.0], 0.12, 0.03), 0.25, 0.0))
+    return trim(finish(mix((scuff, 0.5, 0.0), (latch, 1.0, 0.055)), 0.6))
+
+
+def start_beep():
+    """Shot timer start signal: a short, loud square-ish beep."""
+    n = int(0.3 * RATE)
+    tone = [math.tanh(3.0 * math.sin(2.0 * math.pi * 2400.0 * i / RATE)) for i in range(n)]
+    return finish(envelope(tone, 0.003, 1.0, hold=0.25), 0.6)
+
+
 SOUNDS = {
     "pistol_shot.wav": pistol_shot,
     "dry_fire.wav": dry_fire,
@@ -280,6 +308,9 @@ SOUNDS = {
     "dirt_hit.wav": dirt_hit,
     "target_reset.wav": target_reset,
     "footstep.wav": footstep,
+    "pump.wav": pump,
+    "shell_in.wav": shell_in,
+    "start_beep.wav": start_beep,
 }
 
 if __name__ == "__main__":

@@ -39,6 +39,13 @@ public:
     void update(float delta_time);
     /// Knocks the target down. Returns false if it was already down.
     bool hit();
+    /// Targets spring back up on their own a few seconds after a hit, unless this is off.
+    void setAutoReset(bool auto_reset)
+    {
+        m_autoReset = auto_reset;
+    }
+    /// Raises a downed target now.
+    void reset();
 
     bool isUp() const
     {
@@ -68,6 +75,7 @@ private:
     float m_clock = 0.0f;
     float m_timer = 0.0f;
     State m_state = State::Up;
+    bool m_autoReset = true;
 };
 
 } // namespace spearhead

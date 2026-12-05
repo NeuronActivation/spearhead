@@ -1,23 +1,30 @@
+#include "drill.hh"
 #include "held_item.hh"
 #include "hud.hh"
+#include "impacts.hh"
 #include "model_context.hh"
-#include "pistol.hh"
+#include "pause_menu.hh"
 #include "range_colliders.hh"
 #include "steel_target.hh"
+#include "weapon.hh"
 
 #include <spear/spear_vulkan.hh>
 
 #include <glm/gtc/matrix_transform.hpp>
 
+#include <cmath>
 #include <cstdlib>
 #include <limits>
 #include <memory>
 #include <random>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace
 {
+
+constexpr float kHipFov = 70.0f;
 
 // Game assets live in assets/. Engine assets are found with spear::getAssetPath().
 std::string gameAsset(const std::string& file_name)
@@ -80,7 +87,7 @@ int main()
     // One unit is about half a metre.
     constexpr float eye_height = 3.0f;
     spear::Camera camera(glm::vec3(0.0f, eye_height, 6.0f), glm::vec3(0.0f, 1.0f, 0.0f), -90.0f, 0.0f, 9.0f, 0.1f,
-                         70.0f);
+                         kHipFov);
     spear::MovementController movement_controller(camera, physics_world.get(), eye_height, -40.0f, 11.0f);
 
     spear::rendering::vulkan::Renderer renderer(window);
@@ -95,20 +102,27 @@ int main()
     context.physicalDevice = renderer.getPhysicalDevice();
     context.commandPool = renderer.getCommandPool();
     context.graphicsQueue = renderer.getGraphicsQueue();
-    context.descriptorPool = spear::rendering::vulkan::Texture::createDescriptorPool(device, 128);
+    context.descriptorPool = spear::rendering::vulkan::Texture::createDescriptorPool(device, 256);
     context.descriptorSetLayout = spear::rendering::vulkan::Texture::createDescriptorSetLayout(device);
     renderer.initializeTexturedPipeline(context.descriptorSetLayout);
     renderer.initializeUIPipeline(context.descriptorSetLayout);
 
-    // Audio.
+    // Audio. Each sound keeps its own level, scaled by the master volume from the menu.
     spear::audio::AudioSystem audio;
     audio.init();
-    auto load_sound = [&audio](const std::string& name, float volume)
+    std::vector<std::pair<spear::audio::Sound*, float>> sound_levels;
+    auto load_sound = [&audio, &sound_levels](const std::string& name, float volume)
     {
         auto sound = std::make_unique<spear::audio::Sound>(audio, gameAsset("sounds/" + name));
         sound->setVolume(volume);
         sound->setSpatialRange(25.0f, 400.0f);
+        sound_levels.emplace_back(sound.get(), volume);
         return sound;
+    };
+    auto set_master_volume = [&sound_levels](float master)
+    {
+        for (auto& [sound, level] : sound_levels)
+            sound->setVolume(level * master);
     };
     auto shot_sound = load_sound("pistol_shot.mp3", 0.9f);
     auto dry_fire_sound = load_sound("dry_fire.wav", 0.7f);
@@ -120,6 +134,10 @@ int main()
     auto dirt_hit_sound = load_sound("dirt_hit.wav", 0.8f);
     auto target_reset_sound = load_sound("target_reset.wav", 0.8f);
     auto footstep_sound = load_sound("footstep.wav", 0.25f);
+    auto shotgun_sound = load_sound("12gauge.mp3", 1.0f);
+    auto pump_sound = load_sound("pump.wav", 0.75f);
+    auto shell_in_sound = load_sound("shell_in.wav", 0.6f);
+    auto beep_sound = load_sound("start_beep.wav", 0.5f);
 
     // The range and its props.
     auto range = makeModel(context, gameAsset("range.gltf"));
@@ -149,17 +167,71 @@ int main()
                                                                    spot.base, target_sounds, spot.travel,
                                                                    spot.period));
 
-    // The pistol in the player's right hand. Drawn last, in view space. The model's muzzle
-    // points along -X; a -90 degree yaw turns it forward, a little less angles it inward.
-    auto gun = std::make_shared<spearhead::HeldItem>(context, gameAsset("colt1911_fp.gltf"), 0.5f);
-    gun->setViewOffset(glm::vec3(0.52f, -0.44f, 1.75f));
-    gun->setViewRotation(glm::vec3(0.0f, -86.0f, 0.0f));
-    spearhead::Pistol pistol(gun, {shot_sound.get(), dry_fire_sound.get(), mag_out_sound.get(), mag_in_sound.get(),
-                                   slide_release_sound.get(), casing_sound.get()});
+    // Weapons in the player's right hand, drawn last, in view space. The models' muzzles point
+    // along -X; a -90 degree yaw turns them forward, a little less angles them inward. Aimed,
+    // the sights line up with the screen center.
+    struct WeaponSlot
+    {
+        spearhead::Weapon weapon;
+        /// Field of view while aimed.
+        float aimFov;
+    };
+    std::vector<WeaponSlot> weapons;
+
+    auto pistol_model = std::make_shared<spearhead::HeldItem>(context, gameAsset("colt1911_fp.gltf"), 0.5f);
+    pistol_model->setViewOffset(glm::vec3(0.52f, -0.44f, 1.75f));
+    pistol_model->setViewRotation(glm::vec3(0.0f, -86.0f, 0.0f));
+    pistol_model->setAimPose(glm::vec3(0.0f, -0.25f, 1.65f), glm::vec3(0.0f, -90.0f, 0.0f));
+    spearhead::WeaponSpec pistol_spec;
+    pistol_spec.capacity = 7;
+    pistol_spec.fireInterval = 0.11f;
+    pistol_spec.spread = 0.6f;
+    pistol_spec.recoilPitch = 1.8f;
+    pistol_spec.recoilYaw = 0.6f;
+    // Moments in the reload clips (authored at 60 fps in tools/rig_colt1911.py).
+    pistol_spec.magOutTime = 15.0f / 60.0f;
+    pistol_spec.magInTime = 67.0f / 60.0f;
+    pistol_spec.slideReleaseTime = 81.0f / 60.0f;
+    pistol_spec.casingDelay = 0.42f;
+    weapons.push_back({spearhead::Weapon(pistol_model, pistol_spec,
+                                         {shot_sound.get(), dry_fire_sound.get(), mag_out_sound.get(),
+                                          mag_in_sound.get(), slide_release_sound.get(), casing_sound.get()}),
+                       55.0f});
+
+    auto shotgun_model = std::make_shared<spearhead::HeldItem>(context, gameAsset("shotgun_fp.gltf"), 0.5f);
+    shotgun_model->setViewOffset(glm::vec3(0.62f, -0.6f, 3.4f));
+    shotgun_model->setViewRotation(glm::vec3(3.0f, -86.0f, 0.0f));
+    shotgun_model->setAimPose(glm::vec3(0.0f, -0.33f, 3.0f), glm::vec3(0.0f, -90.0f, 0.0f));
+    spearhead::WeaponSpec shotgun_spec;
+    shotgun_spec.capacity = 5;
+    shotgun_spec.fireInterval = 0.75f;
+    shotgun_spec.pellets = 8;
+    shotgun_spec.spread = 3.5f;
+    shotgun_spec.recoilPitch = 5.5f;
+    shotgun_spec.recoilYaw = 1.5f;
+    shotgun_spec.reload = spearhead::WeaponSpec::Reload::PerShell;
+    // Moments in the clips (authored at 60 fps in tools/rig_shotgun.py).
+    shotgun_spec.shellInTime = 17.0f / 60.0f;
+    shotgun_spec.pumpTime = 6.0f / 60.0f;
+    shotgun_spec.firePumpTime = 16.0f / 60.0f;
+    shotgun_spec.casingDelay = -1.0f;
+    spearhead::WeaponSounds shotgun_sounds;
+    shotgun_sounds.shot = shotgun_sound.get();
+    shotgun_sounds.dryFire = dry_fire_sound.get();
+    shotgun_sounds.pump = pump_sound.get();
+    shotgun_sounds.shellIn = shell_in_sound.get();
+    weapons.push_back({spearhead::Weapon(shotgun_model, shotgun_spec, shotgun_sounds), 60.0f});
+    shotgun_model->setVisible(false);
+    size_t current_weapon = 0;
+
+    spearhead::Impacts impacts(context, renderer.getSmoke());
+    spearhead::Drill drill(targets, beep_sound.get());
 
     spear::Scene::Container scene_objects{range, bong};
     scene_objects.insert(scene_objects.end(), targets.begin(), targets.end());
-    scene_objects.push_back(gun);
+    scene_objects.insert(scene_objects.end(), impacts.getObjects().begin(), impacts.getObjects().end());
+    for (auto& slot : weapons)
+        scene_objects.push_back(slot.weapon.getViewModel());
 
     // Lighting: afternoon sun, warm lamps under the roof and a light for muzzle flashes.
     auto& lights = renderer.getLights();
@@ -206,16 +278,18 @@ int main()
     auto scene_id = spear::createScene(scene_objects, [](spear::Scene::Container&) {}, scene_manager);
     scene_manager.loadScene(scene_id);
 
-    // HUD.
+    // HUD and the pause menu over it.
     const auto window_size = window.getSize();
     spearhead::Hud hud(context, gameAsset("fonts/DejaVuSansMono-Bold.ttf"),
                        static_cast<float>(window_size.x) / static_cast<float>(window_size.y));
     renderer.setUIRenderer(&hud.getRenderer());
+    spearhead::PauseMenu menu(context, hud.getRenderer(), {camera.getMouseSensitivity(), 1.0f});
 
     // Input.
     spear::SDLInput input;
     spear::EventHandler event_handler;
     bool fire_requested = false;
+    bool aim_requested = false;
     auto quit = [&device, &context]()
     {
         vkDeviceWaitIdle(device);
@@ -223,19 +297,95 @@ int main()
         vkDestroyDescriptorPool(device, context.descriptorPool, nullptr);
         std::exit(0);
     };
-    event_handler.handleKeyPressed(SDLK_ESCAPE, quit);
-    event_handler.handleKeyPressed(SDLK_R, [&pistol]()
-                                   { pistol.reload(); });
+    auto pause = [&]()
+    {
+        if (menu.isOpen())
+            return;
+        menu.open();
+        window.setRelativeMouseMode(false);
+        event_handler.clearMovementKeys();
+        fire_requested = false;
+        aim_requested = false;
+    };
+    auto resume = [&]()
+    {
+        menu.close();
+        window.setRelativeMouseMode(true);
+    };
+    auto switch_weapon = [&](size_t index)
+    {
+        if (index == current_weapon || index >= weapons.size())
+            return;
+        weapons[current_weapon].weapon.getViewModel()->setVisible(false);
+        current_weapon = index;
+        weapons[current_weapon].weapon.getViewModel()->setVisible(true);
+        weapons[current_weapon].weapon.draw();
+    };
+    event_handler.registerCallback(SDL_EVENT_KEY_DOWN, [&](const SDL_Event& event)
+                                   {
+        if (event.key.repeat)
+            return;
+        if (menu.isOpen())
+        {
+            switch (menu.keyPressed(event.key.key))
+            {
+                case spearhead::PauseMenu::Action::Resume:
+                    resume();
+                    break;
+                case spearhead::PauseMenu::Action::Changed:
+                    camera.setMouseSensitivity(menu.getSettings().sensitivity);
+                    set_master_volume(menu.getSettings().volume);
+                    break;
+                case spearhead::PauseMenu::Action::Quit:
+                    quit();
+                    break;
+                case spearhead::PauseMenu::Action::None:
+                    break;
+            }
+            return;
+        }
+        switch (event.key.key)
+        {
+            case SDLK_ESCAPE:
+                pause();
+                break;
+            case SDLK_R:
+                weapons[current_weapon].weapon.reload();
+                break;
+            case SDLK_T:
+                drill.start();
+                break;
+            case SDLK_1:
+                switch_weapon(0);
+                break;
+            case SDLK_2:
+                switch_weapon(1);
+                break;
+            default:
+                break;
+        } });
     event_handler.registerCallback(SDL_EVENT_QUIT, [&quit](const SDL_Event&)
                                    { quit(); });
-    event_handler.registerCallback(SDL_EVENT_MOUSE_MOTION, [&camera, &gun](const SDL_Event& event)
+    event_handler.registerCallback(SDL_EVENT_WINDOW_FOCUS_LOST, [&pause](const SDL_Event&)
+                                   { pause(); });
+    event_handler.registerCallback(SDL_EVENT_MOUSE_MOTION, [&](const SDL_Event& event)
                                    {
+        if (menu.isOpen())
+            return;
         camera.rotate(event.motion.xrel, event.motion.yrel);
-        gun->getMotion().look(event.motion.xrel, event.motion.yrel); });
-    event_handler.registerCallback(SDL_EVENT_MOUSE_BUTTON_DOWN, [&fire_requested](const SDL_Event& event)
+        weapons[current_weapon].weapon.getViewModel()->getMotion().look(event.motion.xrel, event.motion.yrel); });
+    event_handler.registerCallback(SDL_EVENT_MOUSE_BUTTON_DOWN, [&](const SDL_Event& event)
                                    {
+        if (menu.isOpen())
+            return;
         if (event.button.button == SDL_BUTTON_LEFT)
-            fire_requested = true; });
+            fire_requested = true;
+        else if (event.button.button == SDL_BUTTON_RIGHT)
+            aim_requested = true; });
+    event_handler.registerCallback(SDL_EVENT_MOUSE_BUTTON_UP, [&aim_requested](const SDL_Event& event)
+                                   {
+        if (event.button.button == SDL_BUTTON_RIGHT)
+            aim_requested = false; });
     event_handler.registerCallback(SDL_EVENT_WINDOW_RESIZED, [&window, &renderer, &camera, &hud](const SDL_Event&)
                                    {
         window.resize();
@@ -247,8 +397,11 @@ int main()
 
     std::mt19937 random(1911);
     std::uniform_real_distribution<float> spread(-1.0f, 1.0f);
+    std::uniform_real_distribution<float> unit(0.0f, 1.0f);
     int shots = 0;
     int hits = 0;
+    // 0 at the hip, 1 aimed down the sights.
+    float aim = 0.0f;
 
     spear::Time time;
     glm::vec3 previous_position = camera.getPosition();
@@ -258,69 +411,119 @@ int main()
         float delta_time = time.getDeltaTime();
         time.updateFromMain(delta_time);
 
-        event_handler.handleEvents(input, movement_controller, delta_time);
+        const bool paused = menu.isOpen();
+        event_handler.handleEvents(input, movement_controller, delta_time, !paused);
 
-        if (fire_requested && pistol.trigger())
+        auto& slot = weapons[current_weapon];
+        auto& weapon = slot.weapon;
+        const auto& spec = weapon.getSpec();
+        auto view_model = weapon.getViewModel();
+
+        if (!paused)
         {
-            ++shots;
-            // Muzzle climb, then trace the shot along the view (after the kick: the round
-            // leaves before the gun rises, so trace first).
-            const glm::vec3 origin = camera.getPosition();
-            const glm::vec3 direction = camera.getFront();
-            camera.addRecoilOffset(1.8f + spread(random) * 0.4f, spread(random) * 0.6f);
+            // Ease in and out of the sights; the view narrows and the mouse slows to match.
+            aim += ((aim_requested ? 1.0f : 0.0f) - aim) * (1.0f - std::exp(-delta_time / 0.06f));
+            view_model->setAim(aim);
+            const float fov = glm::mix(kHipFov, slot.aimFov, aim);
+            camera.setFov(fov);
+            camera.setMouseSensitivity(menu.getSettings().sensitivity * fov / kHipFov);
 
-            const auto hit = spear::physics::bullet::raycast(*physics_world, origin, origin + direction * 300.0f);
-            if (hit)
+            if (fire_requested && weapon.trigger())
             {
-                auto* target = dynamic_cast<spearhead::SteelTarget*>(hit->object);
-                if (target && target->hit())
+                ++shots;
+                // Trace every pellet along the view within the weapon's cone (tighter when aimed),
+                // then kick the muzzle up: the shot leaves before the gun rises.
+                const glm::vec3 origin = camera.getPosition();
+                const glm::vec3 front = camera.getFront();
+                const glm::vec3 right = camera.getRight();
+                const glm::vec3 up = camera.getUp();
+                const float cone = glm::radians(spec.spread * glm::mix(1.0f, 0.4f, aim));
+                bool knocked_down = false;
+                bool dirt_sound = false;
+                for (int pellet = 0; pellet < spec.pellets; ++pellet)
+                {
+                    // Uniform over the cone's disc.
+                    const float radius = std::tan(cone * std::sqrt(unit(random)));
+                    const float angle = unit(random) * 6.28318530718f;
+                    const glm::vec3 direction = glm::normalize(
+                            front + (right * std::cos(angle) + up * std::sin(angle)) * radius);
+                    const auto hit =
+                            spear::physics::bullet::raycast(*physics_world, origin, origin + direction * 300.0f);
+                    if (!hit)
+                        continue;
+                    if (auto* target = dynamic_cast<spearhead::SteelTarget*>(hit->object))
+                    {
+                        // A downed plate has left the world, so later pellets pass over it.
+                        knocked_down = target->hit() || knocked_down;
+                        impacts.add(spearhead::Impacts::Surface::Steel, hit->point, hit->normal, direction);
+                        continue;
+                    }
+                    impacts.add(spearhead::Impacts::Surface::Ground, hit->point, hit->normal, direction);
+                    if (!dirt_sound)
+                        dirt_hit_sound->playAt(hit->point);
+                    dirt_sound = true;
+                }
+                if (knocked_down)
+                {
                     ++hits;
-                else if (!target)
-                    dirt_hit_sound->playAt(hit->point);
-            }
+                    hud.flashHitMarker();
+                }
+                drill.recordShot(knocked_down);
+                camera.addRecoilOffset(spec.recoilPitch * (1.0f + 0.22f * spread(random)) * glm::mix(1.0f, 0.7f, aim),
+                                       spec.recoilYaw * spread(random));
 
-            flash_time = 0.06f;
+                flash_time = 0.06f;
+                if (auto* light = lights.getPointLight(flash_light_id))
+                    light->position = origin + front * 2.5f + right * 0.6f;
+            }
+            fire_requested = false;
+
+            // Muzzle flash light fades out over a few frames.
+            flash_time = std::max(0.0f, flash_time - delta_time);
             if (auto* light = lights.getPointLight(flash_light_id))
-                light->position = origin + direction * 2.5f + camera.getRight() * 0.6f;
-        }
-        fire_requested = false;
+                light->intensity = flash_time > 0.0f ? 9.0f * flash_time / 0.06f : 0.0f;
 
-        // Muzzle flash light fades out over a few frames.
-        flash_time = std::max(0.0f, flash_time - delta_time);
-        if (auto* light = lights.getPointLight(flash_light_id))
-            light->intensity = flash_time > 0.0f ? 9.0f * flash_time / 0.06f : 0.0f;
-
-        // Walk bob, sway and footsteps from how far the player moved this frame.
-        const glm::vec3 position = camera.getPosition();
-        const glm::vec3 velocity = delta_time > 0.0f ? (position - previous_position) / delta_time : glm::vec3(0.0f);
-        previous_position = position;
-        gun->getMotion().update(delta_time, velocity, movement_controller.isOnGround(), camera.getSpeed());
-        const float moved = glm::length(glm::vec2(velocity.x, velocity.z)) * delta_time;
-        if (movement_controller.isOnGround() && moved < 1.0f)
-        {
-            stride += moved;
-            if (stride > 2.6f)
+            // Walk bob, sway and footsteps from how far the player moved this frame.
+            const glm::vec3 position = camera.getPosition();
+            const glm::vec3 velocity =
+                    delta_time > 0.0f ? (position - previous_position) / delta_time : glm::vec3(0.0f);
+            previous_position = position;
+            view_model->getMotion().update(delta_time, velocity, movement_controller.isOnGround(),
+                                           camera.getSpeed());
+            const float moved = glm::length(glm::vec2(velocity.x, velocity.z)) * delta_time;
+            if (movement_controller.isOnGround() && moved < 1.0f)
             {
-                stride = 0.0f;
-                footstep_sound->play();
+                stride += moved;
+                if (stride > 2.6f)
+                {
+                    stride = 0.0f;
+                    footstep_sound->play();
+                }
             }
-        }
 
-        camera.updateRecoil(delta_time);
-        pistol.update(delta_time);
-        for (auto& target : targets)
-            target->update(delta_time);
+            camera.updateRecoil(delta_time);
+            weapon.update(delta_time);
+            for (auto& target : targets)
+                target->update(delta_time);
+            drill.update(delta_time);
+            impacts.update(delta_time, camera.getPosition());
+        }
 
         audio.setListener(camera.getPosition(), camera.getFront(), camera.getUp());
         audio.update();
 
-        hud.setAmmo(pistol.getRounds(), pistol.isReloading());
+        // A per shell reload keeps showing the count as it climbs.
+        hud.setAmmo(weapon.getRounds(), weapon.isReloading() && spec.reload == spearhead::WeaponSpec::Reload::Magazine);
         hud.setScore(hits, shots);
+        hud.setStatus(drill.getStatus());
+        hud.setCrosshairVisible(!paused && aim < 0.5f);
+        hud.update(delta_time);
 
         renderer.setScene(scene_manager.getCurrentScene());
         renderer.render();
 
-        physics_world->stepSimulation(1.0f / 60.0f);
+        if (!paused)
+            physics_world->stepSimulation(1.0f / 60.0f);
         window.update();
         time.delay(8);
     }
